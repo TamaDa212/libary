@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Личный кабинет — Либра{% endblock %}
+{% block content %}
+<h1>Кабинет, {{ g.user.name }}</h1>
+<p class="lead">{{ g.user.email }}</p>
+
+<section>
+  <h2>На руках ({{ active|length }})</h2>
+  {% if active %}
+    <div class="list">
+      {% for l in active %}
+        <article class="row">
+          <div>
+            <a href="{{ url_for('book_detail', book_id=l.book_id) }}"><h3>{{ l.title }}</h3></a>
+            <p>{{ l.author }} · {{ l.category }}</p>
+            <p class="meta">Взято {{ l.borrowed_at }} · вернуть до {{ l.due_at }}
+              {% if l.due_at < today %} · <span class="warn">просрочено</span>{% endif %}
+            </p>
+          </div>
+          <form method="post" action="{{ url_for('return_book', loan_id=l.id) }}">
+            <button type="submit">Вернуть</button>
+          </form>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p>Пока ничего не взято. Откройте <a href="{{ url_for('catalog') }}">каталог</a>.</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Избранное ({{ favorites|length }})</h2>
+  {% if favorites %}
+    <div class="grid">
+      {% for b in favorites %}
+        <a class="card" href="{{ url_for('book_detail', book_id=b.id) }}">
+          <span class="tag">{{ b.category }}</span>
+          <h3>{{ b.title }}</h3>
+          <p>{{ b.author }}</p>
+        </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p>Добавляйте книги звёздочкой на карточке.</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>История выдач</h2>
+  {% if history %}
+    <ul class="plain">
+      {% for l in history %}
+        <li>
+          <a href="{{ url_for('book_detail', book_id=l.book_id) }}">{{ l.title }}</a>
+          — возвращена {{ l.returned_at }}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>История пуста.</p>
+  {% endif %}
+</section>
+{% endblock %}

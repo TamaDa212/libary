@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Либра — библиотека{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">Открытый каталог</p>
+    <h1>Ищите книги по названию, автору и категории</h1>
+    <p class="lead">Зарегистрируйтесь, берите экземпляры на 21 день и собирайте избранное в личном кабинете.</p>
+    <form class="search" action="{{ url_for('catalog') }}" method="get">
+      <input type="search" name="q" placeholder="Например: Булгаков, Дюна, детектив…">
+      <button type="submit">Найти</button>
+    </form>
+  </div>
+  <ul class="stats">
+    <li><strong>{{ stats.books }}</strong> книг в фонде</li>
+    <li><strong>{{ stats.categories }}</strong> категорий</li>
+    <li><strong>{{ stats.readers }}</strong> читателей</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Категории</h2>
+  <div class="chips">
+    {% for c in categories %}
+      <a class="chip" href="{{ url_for('catalog', category=c.slug) }}">{{ c.name }}</a>
+    {% endfor %}
+  </div>
+</section>
+
+<section>
+  <h2>Популярные экземпляры</h2>
+  <div class="grid">
+    {% for b in popular %}
+      <a class="card" href="{{ url_for('book_detail', book_id=b.id) }}">
+        <span class="tag">{{ b.category }}</span>
+        <h3>{{ b.title }}</h3>
+        <p>{{ b.author }} · {{ b.year }}</p>
+      </a>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

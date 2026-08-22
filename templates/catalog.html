@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Каталог — Либра{% endblock %}
+{% block content %}
+<h1>Каталог</h1>
+<form class="filters" method="get">
+  <input type="search" name="q" value="{{ q }}" placeholder="Поиск по названию, автору, описанию">
+  <select name="category">
+    <option value="">Все категории</option>
+    {% for c in categories %}
+      <option value="{{ c.slug }}" {% if category == c.slug %}selected{% endif %}>{{ c.name }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">Искать</button>
+</form>
+
+<p class="meta">Найдено: {{ books|length }}</p>
+
+<div class="list">
+  {% for b in books %}
+    {% set available = b.copies - b.taken %}
+    <article class="row">
+      <div>
+        <a href="{{ url_for('book_detail', book_id=b.id) }}"><h3>{{ b.title }}</h3></a>
+        <p>{{ b.author }} · {{ b.year }} · {{ b.category }}</p>
+        <p class="desc">{{ b.description }}</p>
+      </div>
+      <div class="side">
+        <span class="badge {% if available %}ok{% else %}off{% endif %}">
+          {% if available %}{{ available }} из {{ b.copies }} свободно{% else %}нет в наличии{% endif %}
+        </span>
+        <a class="btn btn-sm" href="{{ url_for('book_detail', book_id=b.id) }}">Карточка</a>
+      </div>
+    </article>
+  {% else %}
+    <p>Ничего не найдено. Смените запрос или категорию.</p>
+  {% endfor %}
+</div>
+{% endblock %}

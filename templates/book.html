@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}{{ book.title }} — Либра{% endblock %}
+{% block content %}
+<article class="detail">
+  <p class="eyebrow"><a href="{{ url_for('catalog', category=book.category_slug) }}">{{ book.category }}</a></p>
+  <h1>{{ book.title }}</h1>
+  <p class="lead">{{ book.author }} · {{ book.year }}</p>
+  <p>{{ book.description }}</p>
+  <p class="meta">
+    Экземпляров: {{ book.copies }}.
+    Свободно: {{ available }}.
+  </p>
+
+  <div class="actions">
+    {% if g.user %}
+      {% if active_loan %}
+        <form method="post" action="{{ url_for('return_book', loan_id=active_loan.id) }}">
+          <button type="submit">Вернуть до {{ active_loan.due_at }}</button>
+        </form>
+      {% elif available > 0 %}
+        <form method="post" action="{{ url_for('borrow', book_id=book.id) }}">
+          <button type="submit">Взять на 21 день</button>
+        </form>
+      {% else %}
+        <button type="button" disabled>Нет свободных экземпляров</button>
+      {% endif %}
+      <form method="post" action="{{ url_for('toggle_favorite', book_id=book.id) }}">
+        <button type="submit" class="ghost">
+          {% if is_favorite %}Убрать из избранного{% else %}В избранное{% endif %}
+        </button>
+      </form>
+    {% else %}
+      <a class="btn" href="{{ url_for('login', next=request.path) }}">Войдите, чтобы взять книгу</a>
+    {% endif %}
+  </div>
+</article>
+{% endblock %}

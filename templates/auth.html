@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{% if mode == 'login' %}Вход{% else %}Регистрация{% endif %} — Либра{% endblock %}
+{% block content %}
+<section class="auth">
+  {% if mode == 'login' %}
+    <h1>Вход в кабинет</h1>
+    <p class="lead">Демо: reader@library.local / library123</p>
+    <form method="post">
+      <label>Email <input type="email" name="email" required></label>
+      <label>Пароль <input type="password" name="password" required></label>
+      <button type="submit">Войти</button>
+    </form>
+    <p>Нет аккаунта? <a href="{{ url_for('register') }}">Регистрация</a></p>
+  {% else %}
+    <h1>Регистрация читателя</h1>
+    <form method="post">
+      <label>Имя <input type="text" name="name" required></label>
+      <label>Email <input type="email" name="email" required></label>
+      <label>Пароль <input type="password" name="password" minlength="6" required></label>
+      <button type="submit">Создать аккаунт</button>
+    </form>
+    <p>Уже есть аккаунт? <a href="{{ url_for('login') }}">Войти</a></p>
+  {% endif %}
+</section>
+{% endblock %}

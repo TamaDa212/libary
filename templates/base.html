@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Городская библиотека{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="{{ url_for('index') }}">
+      <span class="mark">Б</span>
+      <span>
+        <strong>Либра</strong>
+        <small>каталог · кабинет · поиск</small>
+      </span>
+    </a>
+    <nav>
+      <a href="{{ url_for('catalog') }}">Каталог</a>
+      {% if g.user %}
+        <a href="{{ url_for('cabinet') }}">Кабинет</a>
+        <a href="{{ url_for('logout') }}">Выйти</a>
+      {% else %}
+        <a href="{{ url_for('login') }}">Войти</a>
+        <a class="btn btn-sm" href="{{ url_for('register') }}">Регистрация</a>
+      {% endif %}
+    </nav>
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="flashes">
+        {% for cat, msg in messages %}
+          <p class="flash {{ cat }}">{{ msg }}</p>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer>
+    SQLite · Flask · демо-аккаунт: reader@library.local / library123
+  </footer>
+</body>
+</html>
