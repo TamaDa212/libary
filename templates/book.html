@@ -1,37 +1,114 @@
 {% extends "base.html" %}
+{% from "macros.html" import csrf, cover, stars %}
 {% block title %}{{ book.title }} — Либра{% endblock %}
 {% block content %}
-<article class="detail">
-  <p class="eyebrow"><a href="{{ url_for('catalog', category=book.category_slug) }}">{{ book.category }}</a></p>
-  <h1>{{ book.title }}</h1>
-  <p class="lead">{{ book.author }} · {{ book.year }}</p>
-  <p>{{ book.description }}</p>
-  <p class="meta">
-    Экземпляров: {{ book.copies }}.
-    Свободно: {{ available }}.
+<div class="wrap">
+  <p class="crumbs">
+    <a href="{{ url_for('index') }}">Главная</a> /
+    <a href="{{ url_for('catalog') }}">Каталог</a> /
+    <a href="{{ url_for('catalog', category=book.category_slug) }}">{{ book.category }}</a>
   </p>
 
-  <div class="actions">
-    {% if g.user %}
-      {% if active_loan %}
-        <form method="post" action="{{ url_for('return_book', loan_id=active_loan.id) }}">
-          <button type="submit">Вернуть до {{ active_loan.due_at }}</button>
-        </form>
-      {% elif available > 0 %}
-        <form method="post" action="{{ url_for('borrow', book_id=book.id) }}">
-          <button type="submit">Взять на 21 день</button>
-        </form>
+  <article class="detail">
+    {{ cover(book.title, book.author, 'lg') }}
+    <div>
+      <p class="eyebrow">{{ book.category }} · {{ book.language or 'Русский' }}</p>
+      <h1>{{ book.title }}</h1>
+      <p class="lead">
+        <a href="{{ url_for('author', name=book.author) }}">{{ book.author }}</a>
+        · {{ book.year }} · {{ book.publisher or 'фонд библиотеки' }}
+      </p>
+      <p>{{ book.description }}</p>
+      <dl class="meta-grid">
+        <div><dt>ISBN</dt><dd>{{ book.isbn or 'не указан' }}</dd></div>
+        <div><dt>Страниц</dt><dd>{{ book.pages or '—' }}</dd></div>
+        <div><dt>Экземпляры</dt><dd>{{ book.copies }}</dd></div>
+        <div><dt>Свободно</dt><dd>{{ available }}</dd></div>
+        <div><dt>Оценка</dt><dd>{{ stars(book.rating) }} {% if book.review_count %}({{ book.review_count }}){% else %}нет отзывов{% endif %}</dd></div>
+        <div><dt>Очередь</dt><dd>{{ queue_len }} читател.</dd></div>
+      </dl>
+
+      <div class="actions">
+        {% if g.user %}
+          {% if active_loan %}
+            <form method="post" action="{{ url_for('return_book', loan_id=active_loan.id) }}">
+              {{ csrf() }}
+              <button type="submit">Вернуть до {{ active_loan.due_at|ru_date }}</button>
+            </form>
+            {% if not active_loan.renewed %}
+              <form method="post" action="{{ url_for('renew', loan_id=active_loan.id) }}">
+                {{ csrf() }}
+                <button type="submit" class="ghost">Продлить на 14 дней</button>
+              </form>
+            {% endif %}
+          {% elif available > 0 %}
+            <form method="post" action="{{ url_for('borrow', book_id=book.id) }}">
+              {{ csrf() }}
+              <button type="submit">Оформить выдачу на {{ loan_days }} дней</button>
+            </form>
+          {% elif in_queue %}
+            <p class="meta">Вы в очереди, позиция {{ queue_pos }}.</p>
+          {% else %}
+            <form method="post" action="{{ url_for('place_hold', book_id=book.id) }}">
+              {{ csrf() }}
+              <button type="submit">Встать в очередь</button>
+            </form>
+          {% endif %}
+          <form method="post" action="{{ url_for('toggle_favorite', book_id=book.id) }}">
+            {{ csrf() }}
+            <button type="submit" class="ghost">
+              {% if is_favorite %}Убрать из избранного{% else %}Сохранить в избранное{% endif %}
+            </button>
+          </form>
+        {% else %}
+          <a class="btn" href="{{ url_for('login', next=request.path) }}">Войдите, чтобы оформить выдачу</a>
+        {% endif %}
+      </div>
+    </div>
+  </article>
+
+  <section class="split">
+    <div>
+      <h2>Отзывы читателей</h2>
+      {% for r in reviews %}
+        <blockquote class="review">
+          <p>{{ stars(r.rating) }} · {{ r.name }} · {{ r.created_at|ru_date }}</p>
+          <p>{{ r.body }}</p>
+        </blockquote>
       {% else %}
-        <button type="button" disabled>Нет свободных экземпляров</button>
+        <p class="meta">Пока нет отзывов. Их оставляют только после выдачи.</p>
+      {% endfor %}
+
+      {% if g.user %}
+        <form class="panel" method="post" action="{{ url_for('add_review', book_id=book.id) }}">
+          {{ csrf() }}
+          <h3>{% if user_review %}Обновить отзыв{% else %}Оставить отзыв{% endif %}</h3>
+          <label>Оценка
+            <select name="rating" required>
+              {% for n in range(5, 0, -1) %}
+                <option value="{{ n }}" {% if user_review and user_review.rating == n %}selected{% endif %}>{{ n }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Текст
+            <textarea name="body" rows="4" minlength="8" required>{{ user_review.body if user_review else '' }}</textarea>
+          </label>
+          <button type="submit">Сохранить отзыв</button>
+        </form>
       {% endif %}
-      <form method="post" action="{{ url_for('toggle_favorite', book_id=book.id) }}">
-        <button type="submit" class="ghost">
-          {% if is_favorite %}Убрать из избранного{% else %}В избранное{% endif %}
-        </button>
-      </form>
-    {% else %}
-      <a class="btn" href="{{ url_for('login', next=request.path) }}">Войдите, чтобы взять книгу</a>
-    {% endif %}
-  </div>
-</article>
+    </div>
+    <aside>
+      <h2>В том же разделе</h2>
+      <div class="grid mini">
+        {% for b in related %}
+          <a class="card compact" href="{{ url_for('book_detail', book_id=b.id) }}">
+            {{ cover(b.title, b.author, 'sm') }}
+            <h3>{{ b.title }}</h3>
+            <p>{{ b.author }}</p>
+          </a>
+        {% endfor %}
+      </div>
+    </aside>
+  </section>
+</div>
 {% endblock %}

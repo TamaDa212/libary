@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block title %}Профиль — Либра{% endblock %}
+{% block content %}
+<div class="wrap auth-layout">
+  <section class="auth">
+    <p class="crumbs"><a href="{{ url_for('cabinet') }}">Кабинет</a> / Профиль</p>
+    <h1>Данные читателя</h1>
+    <p class="lead">Билет {{ g.user.card_number }} не меняется. Email — идентификатор входа.</p>
+    <form method="post">
+      {{ csrf() }}
+      <input type="hidden" name="action" value="profile">
+      <label>Имя <input type="text" name="name" value="{{ g.user.name }}" required></label>
+      <label>Телефон <input type="tel" name="phone" value="{{ g.user.phone or '' }}"></label>
+      <label>Email <input type="email" value="{{ g.user.email }}" disabled></label>
+      <button type="submit">Сохранить</button>
+    </form>
+  </section>
+  <section class="auth">
+    <h2>Смена пароля</h2>
+    <form method="post">
+      {{ csrf() }}
+      <input type="hidden" name="action" value="password">
+      <label>Текущий пароль <input type="password" name="current" required></label>
+      <label>Новый пароль <input type="password" name="new" minlength="8" required></label>
+      <button type="submit" class="ghost">Обновить пароль</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

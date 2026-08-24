@@ -1,0 +1,18 @@
+{% macro csrf() -%}
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+{%- endmacro %}
+
+{% macro cover(title, author, size='md') %}
+  <div class="cover cover-{{ title|cover_tone }} cover-{{ size }}" aria-hidden="true">
+    <span class="cover-spine"></span>
+    <span class="cover-title">{{ title }}</span>
+    <span class="cover-author">{{ author }}</span>
+  </div>
+{% endmacro %}
+
+{% macro stars(value) %}
+  <span class="stars" title="{{ value }}">
+    {% for i in range(1, 6) %}{% if i <= (value|int) %}★{% else %}☆{% endif %}{% endfor %}
+    {% if value %} <em>{{ value }}</em>{% endif %}
+  </span>
+{% endmacro %}

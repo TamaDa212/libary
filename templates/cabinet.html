@@ -1,63 +1,122 @@
 {% extends "base.html" %}
-{% block title %}Личный кабинет — Либра{% endblock %}
+{% from "macros.html" import csrf, cover %}
+{% block title %}Кабинет — Либра{% endblock %}
 {% block content %}
-<h1>Кабинет, {{ g.user.name }}</h1>
-<p class="lead">{{ g.user.email }}</p>
-
-<section>
-  <h2>На руках ({{ active|length }})</h2>
-  {% if active %}
-    <div class="list">
-      {% for l in active %}
-        <article class="row">
-          <div>
-            <a href="{{ url_for('book_detail', book_id=l.book_id) }}"><h3>{{ l.title }}</h3></a>
-            <p>{{ l.author }} · {{ l.category }}</p>
-            <p class="meta">Взято {{ l.borrowed_at }} · вернуть до {{ l.due_at }}
-              {% if l.due_at < today %} · <span class="warn">просрочено</span>{% endif %}
-            </p>
-          </div>
-          <form method="post" action="{{ url_for('return_book', loan_id=l.id) }}">
-            <button type="submit">Вернуть</button>
-          </form>
-        </article>
-      {% endfor %}
+<div class="wrap">
+  <p class="crumbs"><a href="{{ url_for('index') }}">Главная</a> / Кабинет</p>
+  <header class="cabinet-head">
+    <div>
+      <h1>{{ g.user.name }}</h1>
+      <p class="lead">{{ g.user.email }}{% if g.user.phone %} · {{ g.user.phone }}{% endif %}</p>
     </div>
-  {% else %}
-    <p>Пока ничего не взято. Откройте <a href="{{ url_for('catalog') }}">каталог</a>.</p>
-  {% endif %}
-</section>
-
-<section>
-  <h2>Избранное ({{ favorites|length }})</h2>
-  {% if favorites %}
-    <div class="grid">
-      {% for b in favorites %}
-        <a class="card" href="{{ url_for('book_detail', book_id=b.id) }}">
-          <span class="tag">{{ b.category }}</span>
-          <h3>{{ b.title }}</h3>
-          <p>{{ b.author }}</p>
-        </a>
-      {% endfor %}
+    <div class="card-pass">
+      <span>Читательский билет</span>
+      <strong>{{ g.user.card_number }}</strong>
+      <a href="{{ url_for('profile') }}">Данные и пароль</a>
     </div>
-  {% else %}
-    <p>Добавляйте книги звёздочкой на карточке.</p>
-  {% endif %}
-</section>
+  </header>
 
-<section>
-  <h2>История выдач</h2>
-  {% if history %}
-    <ul class="plain">
-      {% for l in history %}
-        <li>
-          <a href="{{ url_for('book_detail', book_id=l.book_id) }}">{{ l.title }}</a>
-          — возвращена {{ l.returned_at }}
-        </li>
-      {% endfor %}
-    </ul>
-  {% else %}
-    <p>История пуста.</p>
-  {% endif %}
-</section>
+  <ul class="stats compact">
+    <li><strong>{{ active|length }}</strong> на руках из {{ max_loans }}</li>
+    <li><strong>{{ holds|length }}</strong> в очереди</li>
+    <li><strong>{{ favorites|length }}</strong> в избранном</li>
+    <li><strong>{{ history|length }}</strong> в истории</li>
+  </ul>
+
+  <section>
+    <h2>На руках</h2>
+    {% if active %}
+      <div class="catalog">
+        {% for l in active %}
+          <article class="row">
+            {{ cover(l.title, l.author, 'sm') }}
+            <div>
+              <a href="{{ url_for('book_detail', book_id=l.book_id) }}"><h3>{{ l.title }}</h3></a>
+              <p>{{ l.author }} · {{ l.category }}</p>
+              <p class="meta">
+                Выдано {{ l.borrowed_at|ru_date }} · вернуть до {{ l.due_at|ru_date }}
+                {% if l.due_at < today %} · <span class="warn">просрочено</span>{% endif %}
+                {% if l.renewed %} · продлено{% endif %}
+              </p>
+            </div>
+            <div class="side">
+              <form method="post" action="{{ url_for('return_book', loan_id=l.id) }}">
+                {{ csrf() }}
+                <button type="submit">Вернуть в фонд</button>
+              </form>
+              {% if not l.renewed %}
+                <form method="post" action="{{ url_for('renew', loan_id=l.id) }}">
+                  {{ csrf() }}
+                  <button type="submit" class="ghost">Продлить</button>
+                </form>
+              {% endif %}
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="empty">Нет активных выдач. Откройте <a href="{{ url_for('catalog') }}">каталог</a>.</p>
+    {% endif %}
+  </section>
+
+  <section>
+    <h2>Очередь</h2>
+    {% if holds %}
+      <ul class="plain lined">
+        {% for h in holds %}
+          <li>
+            <a href="{{ url_for('book_detail', book_id=h.book_id) }}">{{ h.title }}</a>
+            <span>{{ h.author }} · заявка {{ h.created_at|ru_date }}</span>
+            <form class="inline" method="post" action="{{ url_for('cancel_hold', hold_id=h.id) }}">
+              {{ csrf() }}
+              <button type="submit" class="ghost btn-sm">Снять</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="meta">Очередь пуста. Если книга занята, на карточке можно встать в лист ожидания.</p>
+    {% endif %}
+  </section>
+
+  <section>
+    <h2>Избранное</h2>
+    {% if favorites %}
+      <div class="grid books">
+        {% for b in favorites %}
+          <a class="card" href="{{ url_for('book_detail', book_id=b.id) }}">
+            {{ cover(b.title, b.author) }}
+            <span class="tag">{{ b.category }}</span>
+            <h3>{{ b.title }}</h3>
+            <p>{{ b.author }}</p>
+          </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="meta">Сохраняйте издания с карточки — они появятся здесь.</p>
+    {% endif %}
+  </section>
+
+  <section>
+    <h2>История выдач</h2>
+    {% if history %}
+      <table class="table">
+        <thead>
+          <tr><th>Книга</th><th>Взята</th><th>Возвращена</th></tr>
+        </thead>
+        <tbody>
+          {% for l in history %}
+            <tr>
+              <td><a href="{{ url_for('book_detail', book_id=l.book_id) }}">{{ l.title }}</a></td>
+              <td>{{ l.borrowed_at|ru_date }}</td>
+              <td>{{ l.returned_at|ru_date }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="meta">История появится после первого возврата.</p>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

@@ -1,42 +1,84 @@
 {% extends "base.html" %}
-{% block title %}Либра — библиотека{% endblock %}
+{% from "macros.html" import cover, stars %}
+{% block title %}Либра — муниципальная библиотека{% endblock %}
 {% block content %}
-<section class="hero">
+<section class="hero wrap">
   <div>
-    <p class="eyebrow">Открытый каталог</p>
-    <h1>Ищите книги по названию, автору и категории</h1>
-    <p class="lead">Зарегистрируйтесь, берите экземпляры на 21 день и собирайте избранное в личном кабинете.</p>
+    <p class="eyebrow">Электронный каталог · 2026</p>
+    <h1>Спокойный фонд, понятные правила, личный кабинет читателя</h1>
+    <p class="lead">Ищите по названию, автору, ISBN и категории. Берите книги на {{ loan_days }} день, продлевайте срок и вставайте в очередь, если экземпляр занят.</p>
     <form class="search" action="{{ url_for('catalog') }}" method="get">
-      <input type="search" name="q" placeholder="Например: Булгаков, Дюна, детектив…">
-      <button type="submit">Найти</button>
+      <input type="search" name="q" placeholder="Например: Булгаков, 978-5-17, детектив">
+      <button type="submit">Открыть каталог</button>
     </form>
+    <ul class="trust-row">
+      <li>Читательский билет с номером</li>
+      <li>Напоминания о сроке возврата</li>
+      <li>Отзывы только после выдачи</li>
+    </ul>
   </div>
-  <ul class="stats">
-    <li><strong>{{ stats.books }}</strong> книг в фонде</li>
-    <li><strong>{{ stats.categories }}</strong> категорий</li>
-    <li><strong>{{ stats.readers }}</strong> читателей</li>
-  </ul>
+  <aside class="panel">
+    <h2>Сейчас в фонде</h2>
+    <ul class="stats">
+      <li><strong>{{ stats.books }}</strong> изданий</li>
+      <li><strong>{{ stats.categories }}</strong> разделов</li>
+      <li><strong>{{ stats.readers }}</strong> читателей</li>
+      <li><strong>{{ stats.on_hands }}</strong> на руках</li>
+    </ul>
+    <p class="hours">Сегодня читальный зал открыт до 21:00. Выдача — до 20:30.</p>
+  </aside>
 </section>
 
-<section>
-  <h2>Категории</h2>
+<section class="wrap">
+  <div class="section-head">
+    <h2>Разделы каталога</h2>
+    <a href="{{ url_for('catalog') }}">Все книги</a>
+  </div>
   <div class="chips">
     {% for c in categories %}
-      <a class="chip" href="{{ url_for('catalog', category=c.slug) }}">{{ c.name }}</a>
+      <a class="chip" href="{{ url_for('catalog', category=c.slug) }}">
+        {{ c.name }} <span>{{ c.book_count }}</span>
+      </a>
     {% endfor %}
   </div>
 </section>
 
-<section>
-  <h2>Популярные экземпляры</h2>
-  <div class="grid">
+<section class="wrap">
+  <div class="section-head">
+    <h2>Часто берут</h2>
+  </div>
+  <div class="grid books">
     {% for b in popular %}
       <a class="card" href="{{ url_for('book_detail', book_id=b.id) }}">
+        {{ cover(b.title, b.author) }}
         <span class="tag">{{ b.category }}</span>
         <h3>{{ b.title }}</h3>
         <p>{{ b.author }} · {{ b.year }}</p>
+        {{ stars(b.rating) }}
       </a>
     {% endfor %}
+  </div>
+</section>
+
+<section class="wrap split">
+  <div>
+    <h2>Недавние поступления по году издания</h2>
+    <ul class="plain lined">
+      {% for b in newest %}
+        <li>
+          <a href="{{ url_for('book_detail', book_id=b.id) }}">{{ b.title }}</a>
+          <span>{{ b.author }} · {{ b.year }} · {{ b.category }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  </div>
+  <div class="panel muted">
+    <h2>Как устроена выдача</h2>
+    <ol class="steps">
+      <li>Оформите билет — получите номер LB-xxxxxx.</li>
+      <li>До {{ max_loans }} книг одновременно, {{ loan_days }} дней.</li>
+      <li>Одно продление на 14 дней, если нет очереди.</li>
+    </ol>
   </div>
 </section>
 {% endblock %}

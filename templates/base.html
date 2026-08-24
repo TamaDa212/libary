@@ -1,35 +1,64 @@
+{% from "macros.html" import csrf %}
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Городская библиотека{% endblock %}</title>
+  <title>{% block title %}Библиотека «Либра»{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,500;7..72,650&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
+  <a class="skip" href="#content">К содержанию</a>
+  <div class="utility">
+    <div class="wrap">
+      <span>Пн–Сб 10:00–21:00 · вс 11:00–18:00</span>
+      <span>Читальный зал · ул. Книжная, 12</span>
+      <span>+7 (495) 120-45-67</span>
+    </div>
+  </div>
   <header class="top">
-    <a class="brand" href="{{ url_for('index') }}">
-      <span class="mark">Б</span>
-      <span>
-        <strong>Либра</strong>
-        <small>каталог · кабинет · поиск</small>
-      </span>
-    </a>
-    <nav>
-      <a href="{{ url_for('catalog') }}">Каталог</a>
-      {% if g.user %}
-        <a href="{{ url_for('cabinet') }}">Кабинет</a>
-        <a href="{{ url_for('logout') }}">Выйти</a>
-      {% else %}
-        <a href="{{ url_for('login') }}">Войти</a>
-        <a class="btn btn-sm" href="{{ url_for('register') }}">Регистрация</a>
-      {% endif %}
-    </nav>
+    <div class="wrap top-inner">
+      <a class="brand" href="{{ url_for('index') }}">
+        <span class="mark">Л</span>
+        <span>
+          <strong>Либра</strong>
+          <small>муниципальная библиотека</small>
+        </span>
+      </a>
+      <form class="top-search" action="{{ url_for('catalog') }}" method="get" role="search">
+        <label class="sr">Поиск</label>
+        <input type="search" name="q" placeholder="Название, автор или ISBN" value="{{ q|default('') }}">
+        <button type="submit">Найти</button>
+      </form>
+      <nav>
+        <a href="{{ url_for('catalog') }}">Каталог</a>
+        <a href="{{ url_for('about') }}">О библиотеке</a>
+        <a href="{{ url_for('help_page') }}">Справка</a>
+        {% if g.user %}
+          <a class="nav-user" href="{{ url_for('cabinet') }}">{{ g.user.card_number }}</a>
+          <a href="{{ url_for('logout') }}">Выйти</a>
+        {% else %}
+          <a href="{{ url_for('login') }}">Войти</a>
+          <a class="btn btn-sm" href="{{ url_for('register') }}">Читательский билет</a>
+        {% endif %}
+      </nav>
+    </div>
   </header>
+
+  {% if g.alerts %}
+    <div class="alerts wrap">
+      {% for a in g.alerts %}
+        <p class="alert {{ a.kind }}">{{ a.text }}</p>
+      {% endfor %}
+    </div>
+  {% endif %}
 
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% if messages %}
-      <div class="flashes">
+      <div class="flashes wrap">
         {% for cat, msg in messages %}
           <p class="flash {{ cat }}">{{ msg }}</p>
         {% endfor %}
@@ -37,12 +66,27 @@
     {% endif %}
   {% endwith %}
 
-  <main>
+  <main id="content">
     {% block content %}{% endblock %}
   </main>
 
   <footer>
-    SQLite · Flask · демо-аккаунт: reader@library.local / library123
+    <div class="wrap footer-grid">
+      <div>
+        <strong>Библиотека «Либра»</strong>
+        <p>Фонд, выдача и очередь ведутся в защищённой сессии. Персональные данные не передаются третьим лицам.</p>
+      </div>
+      <div>
+        <p><a href="{{ url_for('about') }}">Правила выдачи</a></p>
+        <p><a href="{{ url_for('help_page') }}">Обращение в справочную</a></p>
+        <p><a href="{{ url_for('catalog') }}">Электронный каталог</a></p>
+      </div>
+      <div class="trust">
+        <span>Сессия · CSRF</span>
+        <span>SQLite · локальный фонд</span>
+        <span>Лимит {{ max_loans }} книг · {{ loan_days }} дней</span>
+      </div>
+    </div>
   </footer>
 </body>
 </html>

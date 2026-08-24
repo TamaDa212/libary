@@ -1,38 +1,79 @@
 {% extends "base.html" %}
+{% from "macros.html" import cover, stars %}
 {% block title %}Каталог — Либра{% endblock %}
 {% block content %}
-<h1>Каталог</h1>
-<form class="filters" method="get">
-  <input type="search" name="q" value="{{ q }}" placeholder="Поиск по названию, автору, описанию">
-  <select name="category">
-    <option value="">Все категории</option>
-    {% for c in categories %}
-      <option value="{{ c.slug }}" {% if category == c.slug %}selected{% endif %}>{{ c.name }}</option>
+<div class="wrap">
+  <p class="crumbs"><a href="{{ url_for('index') }}">Главная</a> / Каталог</p>
+  <h1>Электронный каталог</h1>
+  <p class="lead">Фильтры сужают фонд, не скрывая правила выдачи: свободные экземпляры отмечены отдельно.</p>
+
+  <form class="filters panel" method="get">
+    <label>Запрос
+      <input type="search" name="q" value="{{ q }}" placeholder="Название, автор, описание, ISBN">
+    </label>
+    <label>Раздел
+      <select name="category">
+        <option value="">Все разделы</option>
+        {% for c in categories %}
+          <option value="{{ c.slug }}" {% if category == c.slug %}selected{% endif %}>{{ c.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Сортировка
+      <select name="sort">
+        <option value="title" {% if sort == 'title' %}selected{% endif %}>По названию</option>
+        <option value="author" {% if sort == 'author' %}selected{% endif %}>По автору</option>
+        <option value="year" {% if sort == 'year' %}selected{% endif %}>По году</option>
+        <option value="rating" {% if sort == 'rating' %}selected{% endif %}>По оценке</option>
+      </select>
+    </label>
+    <label class="check">
+      <input type="checkbox" name="available" value="1" {% if available_only %}checked{% endif %}>
+      Только свободные
+    </label>
+    <button type="submit">Применить</button>
+  </form>
+
+  <p class="meta">{{ count }} изданий · страница {{ page }} из {{ pages }}</p>
+
+  <div class="catalog">
+    {% for b in books %}
+      {% set available = b.copies - b.taken %}
+      <article class="row">
+        {{ cover(b.title, b.author, 'sm') }}
+        <div>
+          <a href="{{ url_for('book_detail', book_id=b.id) }}"><h3>{{ b.title }}</h3></a>
+          <p>
+            <a href="{{ url_for('author', name=b.author) }}">{{ b.author }}</a>
+            · {{ b.year }} · {{ b.category }}
+          </p>
+          <p class="desc">{{ b.description }}</p>
+          <p class="isbn">ISBN {{ b.isbn or '—' }} {{ stars(b.rating) }}
+            {% if b.review_count %} · {{ b.review_count }} отзыв.{% endif %}
+          </p>
+        </div>
+        <div class="side">
+          <span class="badge {% if available %}ok{% else %}off{% endif %}">
+            {% if available %}{{ available }} из {{ b.copies }} свободно{% else %}ожидает возврата{% endif %}
+          </span>
+          <a class="btn btn-sm" href="{{ url_for('book_detail', book_id=b.id) }}">Карточка издания</a>
+        </div>
+      </article>
+    {% else %}
+      <p class="empty">Ничего не найдено. Снимите фильтр «только свободные» или смените раздел.</p>
     {% endfor %}
-  </select>
-  <button type="submit">Искать</button>
-</form>
+  </div>
 
-<p class="meta">Найдено: {{ books|length }}</p>
-
-<div class="list">
-  {% for b in books %}
-    {% set available = b.copies - b.taken %}
-    <article class="row">
-      <div>
-        <a href="{{ url_for('book_detail', book_id=b.id) }}"><h3>{{ b.title }}</h3></a>
-        <p>{{ b.author }} · {{ b.year }} · {{ b.category }}</p>
-        <p class="desc">{{ b.description }}</p>
-      </div>
-      <div class="side">
-        <span class="badge {% if available %}ok{% else %}off{% endif %}">
-          {% if available %}{{ available }} из {{ b.copies }} свободно{% else %}нет в наличии{% endif %}
-        </span>
-        <a class="btn btn-sm" href="{{ url_for('book_detail', book_id=b.id) }}">Карточка</a>
-      </div>
-    </article>
-  {% else %}
-    <p>Ничего не найдено. Смените запрос или категорию.</p>
-  {% endfor %}
+  {% if pages > 1 %}
+    <nav class="pager" aria-label="Страницы">
+      {% if page > 1 %}
+        <a href="{{ url_for('catalog', q=q, category=category, sort=sort, available=1 if available_only else 0, page=page-1) }}">Назад</a>
+      {% endif %}
+      <span>{{ page }} / {{ pages }}</span>
+      {% if page < pages %}
+        <a href="{{ url_for('catalog', q=q, category=category, sort=sort, available=1 if available_only else 0, page=page+1) }}">Вперёд</a>
+      {% endif %}
+    </nav>
+  {% endif %}
 </div>
 {% endblock %}

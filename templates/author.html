@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} — Либра{% endblock %}
+{% block content %}
+<div class="wrap">
+  <p class="crumbs"><a href="{{ url_for('catalog') }}">Каталог</a> / Автор</p>
+  <h1>{{ name }}</h1>
+  <p class="lead">Издания этого автора в фонде «Либры».</p>
+  <ul class="plain lined">
+    {% for b in books %}
+      <li>
+        <a href="{{ url_for('book_detail', book_id=b.id) }}">{{ b.title }}</a>
+        <span>{{ b.year }} · {{ b.category }}</span>
+      </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endblock %}

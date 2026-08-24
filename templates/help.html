@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block title %}Справка — Либра{% endblock %}
+{% block content %}
+<div class="wrap split">
+  <section>
+    <p class="crumbs"><a href="{{ url_for('index') }}">Главная</a> / Справка</p>
+    <h1>Справочная служба</h1>
+    <p class="lead">Коротко о типичных ситуациях. Если ответа нет — отправьте обращение, оно сохранится в журнале.</p>
+    <dl class="faq">
+      <div>
+        <dt>Книга занята. Что делать?</dt>
+        <dd>Откройте карточку и встаньте в очередь. Когда экземпляр вернут, заявка останется в кабинете — оформите выдачу.</dd>
+      </div>
+      <div>
+        <dt>Не могу продлить.</dt>
+        <dd>Продление одно на выдачу и недоступно, если кто-то уже ждёт эту книгу.</dd>
+      </div>
+      <div>
+        <dt>Почему отзыв не принимается?</dt>
+        <dd>Оценка доступна только читателям, которые хотя бы раз брали это издание.</dd>
+      </div>
+    </dl>
+  </section>
+  <section class="auth">
+    <h2>Написать в библиотеку</h2>
+    <form method="post">
+      {{ csrf() }}
+      <label>Имя <input type="text" name="name" value="{{ g.user.name if g.user else '' }}" required></label>
+      <label>Email <input type="email" name="email" value="{{ g.user.email if g.user else '' }}" required></label>
+      <label>Сообщение <textarea name="body" rows="5" required></textarea></label>
+      <button type="submit">Отправить</button>
+    </form>
+  </section>
+</div>
+{% endblock %}
