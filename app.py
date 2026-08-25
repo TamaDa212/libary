@@ -1,3 +1,24 @@
+"""
+Либра — учебное веб-приложение библиотеки на Flask.
+
+Как читать этот файл новичку
+----------------------------
+1. Сверху — настройки и «посевные» данные (категории и книги).
+2. create_app() собирает сайт: регистрирует страницы (маршруты) и хуки Flask.
+3. Внизу — помощники: подключение к SQLite, загрузка книги, создание таблиц.
+
+Поток одного запроса (очень коротко):
+браузер → Flask выбирает функцию по URL → open_db() открывает базу и
+подкладывает текущего пользователя в g → функция рисует HTML или меняет данные
+→ close_db() закрывает соединение.
+
+Таблицы SQLite (упрощённо):
+users — читатели; categories — разделы; books — издания;
+loans — выдачи (книга на руках, пока returned_at пустой);
+favorites — избранное; reviews — отзывы; holds — очередь;
+tickets — обращения в справку.
+"""
+
 from __future__ import annotations
 
 import hashlib
@@ -20,13 +41,17 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
+# Папка, где лежит app.py. От неё считаем путь к базе, чтобы он не зависел
+# от того, из какой директории вы запустили python.
 BASE_DIR = Path(__file__).resolve().parent
+# Файл SQLite. Папка instance/ — привычное место для локальных данных Flask.
 DB_PATH = BASE_DIR / "instance" / "library.db"
-LOAN_DAYS = 21
-RENEW_DAYS = 14
-MAX_ACTIVE_LOANS = 5
-PAGE_SIZE = 8
+LOAN_DAYS = 21  # сколько дней книга может быть на руках после выдачи
+RENEW_DAYS = 14  # на сколько дней сдвигается срок при одном продлении
+MAX_ACTIVE_LOANS = 5  # потолок одновременных невозвращённых выдач
+PAGE_SIZE = 8  # сколько карточек на одной странице каталога
 
+# slug — короткое имя в URL (?category=classic), name — как видит читатель.
 CATEGORIES = [
     ("fiction", "Художественная литература"),
     ("classic", "Классика"),
@@ -38,6 +63,8 @@ CATEGORIES = [
     ("kids", "Детская литература"),
 ]
 
+# Стартовый фонд. slug должен совпасть с CATEGORIES. init_db вставит это
+# только в пустую таблицу books.
 SEED_BOOKS = [
     {
         "title": "Преступление и наказание",
@@ -403,12 +430,25 @@ SEED_BOOKS = [
 
 
 def create_app() -> Flask:
+    """Собрать и вернуть готовое Flask-приложение.
+
+    Почему фабрика, а не «просто app = Flask() внизу»: так удобнее тестировать
+    (test_client) и понимать, что маршруты живут внутри одной функции.
+    В конце вызывается init_db(): таблицы и демо-данные появятся сами.
+    """
     app = Flask(__name__)
+    # SECRET_KEY подписывает cookie сессии. Для учёбы ключ зашит в код;
+    # на настоящем сайте его берут из переменной окружения и не светят в git.
     app.config["SECRET_KEY"] = "dev-library-change-me"
     (BASE_DIR / "instance").mkdir(exist_ok=True)
 
     @app.context_processor
     def inject_globals():
+        """Подмешать переменные во ВСЕ шаблоны Jinja.
+
+        Иначе csrf_token, today, лимит выдачи пришлось бы передавать
+        в каждом render_template вручную. context_processor делает это сам.
+        """
         return {
             "csrf_token": session.get("csrf_token", ""),
             "today": date.today().isoformat(),
@@ -418,6 +458,13 @@ def create_app() -> Flask:
 
     @app.template_filter("ru_date")
     def ru_date(value: str | None) -> str:
+        """Фильтр шаблона: '2026-08-25' → '25.08.2026'.
+
+        В базе даты лежат как текст ISO (удобно сравнивать строками).
+        На экране человеку привычнее день.месяц.год.
+        value[:10] отрезает время, если вдруг пришла полная метка SQLite.
+        Если строка битая — показываем как есть, а не падаем с ошибкой.
+        """
         if not value:
             return "—"
         try:
@@ -427,12 +474,29 @@ def create_app() -> Flask:
 
     @app.template_filter("cover_tone")
     def cover_tone(title: str) -> str:
+        """По названию книги выбрать стабильный цвет «обложки» в CSS.
+
+        Настоящих картинок нет — рисуем корешок классом cover-forest и т.д.
+        MD5 от названия даёт одинаковый хеш всегда: одна книга = один цвет
+        при каждой перезагрузке. Берём первые 2 hex-цифры как число 0–255
+        и делим по модулю на число палитр.
+        """
         tones = ["forest", "wine", "navy", "bronze", "slate", "olive"]
         digest = hashlib.md5(title.encode("utf-8")).hexdigest()
         return tones[int(digest[:2], 16) % len(tones)]
 
     @app.before_request
     def open_db() -> None:
+        """Выполняется ПЕРЕД каждой страницей.
+
+        1) CSRF-токен: случайная строка в cookie-сессии. Формы шлют её скрытым
+           полем; так чужой сайт не сможет «кликнуть» выдачу от вашего имени.
+        2) Открываем SQLite и кладём соединение в g.db — это «карман» на время
+           одного запроса, его видят все функции ниже.
+        3) Если в сессии есть user_id, читаем пользователя. Нет строки в users
+           (удалили аккаунт) — g.user останется None.
+        4) Для вошедшего считаем предупреждения о сроке возврата.
+        """
         if "csrf_token" not in session:
             session["csrf_token"] = secrets.token_hex(16)
         g.db = get_db()
@@ -452,11 +516,24 @@ def create_app() -> Flask:
 
     @app.teardown_request
     def close_db(_exc: BaseException | None) -> None:
+        """После ответа (даже если была ошибка) закрыть файл базы.
+
+        Иначе при многих посетителях накопятся открытые соединения.
+        g.pop забирает db и стирает ключ, чтобы случайно не закрыть дважды.
+        _exc Flask передаёт, если запрос упал; нам он не нужен.
+        """
         db = g.pop("db", None)
         if db is not None:
             db.close()
 
     def login_required(view):
+        """Декоратор: «эта страница только для вошедших».
+
+        Пишем @login_required над функцией маршрута. Flask сначала вызовет
+        wrapped: нет g.user — редирект на /login?next=/текущий-путь,
+        чтобы после входа вернуть человека туда, куда он шёл.
+        wraps копирует имя исходной функции — иначе Flask путает отладку.
+        """
         @wraps(view)
         def wrapped(*args, **kwargs):
             if g.user is None:
@@ -467,12 +544,23 @@ def create_app() -> Flask:
         return wrapped
 
     def require_csrf() -> None:
+        """Проверить скрытое поле формы с токеном из сессии.
+
+        Вызываем в начале POST-обработчиков. Несовпадение → HTTP 400
+        (см. bad_request): типичный случай — устаревшая вкладка.
+        """
         token = request.form.get("csrf_token", "")
         if not token or token != session.get("csrf_token"):
             abort(400)
 
     @app.route("/")
     def index():
+        """Главная: цифры фонда, популярные книги, разделы, «новые» по году.
+
+        Несколько отдельных SELECT, а не один огромный: так проще читать.
+        «Популярность» = сколько раз книгу вообще выдавали (включая историю).
+        COALESCE(..., 0) подставляет ноль, если отзывов ещё нет (AVG даёт NULL).
+        """
         stats = g.db.execute(
             """
             SELECT
@@ -522,6 +610,18 @@ def create_app() -> Flask:
 
     @app.route("/catalog")
     def catalog():
+        """Поиск и список книг с фильтрами и постраничным выводом.
+
+        Параметры приходят в query string: /catalog?q=Толстой&category=classic.
+        SQL собираем кусками: базовое «WHERE 1=1», затем AND-условия.
+        Знаки ? и список params защищают от SQL-инъекции: пользовательский
+        текст никогда не склеивается в запрос как код, только как данные.
+        LIKE '%текст%' — подстрока в названии, авторе, описании, ISBN.
+
+        Пагинация: LIMIT N OFFSET (страница-1)*N. Сначала считаем COUNT(*),
+        чтобы знать число страниц. page ограничиваем диапазоном 1…pages.
+        «Свободно» = copies минус незакрытые выдачи (returned_at IS NULL).
+        """
         q = (request.args.get("q") or "").strip()
         category = (request.args.get("category") or "").strip()
         available_only = request.args.get("available") == "1"
@@ -597,6 +697,11 @@ def create_app() -> Flask:
 
     @app.route("/authors/<path:name>")
     def author(name: str):
+        """Все издания одного автора. <path:name> берёт и пробелы, и слэши.
+
+        Сравнение точное: имя должно совпасть с полем books.author как в базе.
+        Пустой список → сообщение и возврат в каталог, а не пустая страница.
+        """
         books = g.db.execute(
             """
             SELECT b.id, b.title, b.year, c.name AS category
@@ -614,6 +719,15 @@ def create_app() -> Flask:
 
     @app.route("/book/<int:book_id>")
     def book_detail(book_id: int):
+        """Карточка издания: описание, кнопки, отзывы, похожие книги.
+
+        int:book_id — Flask сам отвергнет URL вроде /book/abc.
+        Нет строки → abort(404). Дальше для гостя достаточно общих данных;
+        для вошедшего дополнительно: в избранном ли книга, есть ли активная
+        выдача, его отзыв, место в очереди (сколько заявок с id не больше его —
+        грубая «позиция», потому что id растёт по мере вставания в очередь).
+        available = всего экземпляров минус сколько сейчас на руках.
+        """
         book = fetch_book(g.db, book_id)
         if book is None:
             abort(404)
@@ -697,6 +811,15 @@ def create_app() -> Flask:
 
     @app.route("/register", methods=["GET", "POST"])
     def register():
+        """Регистрация: GET показывает форму, POST создаёт читателя.
+
+        Уже вошёл — сразу в кабинет, незачем второй билет.
+        Пароль не пишем в базу открытым текстом: generate_password_hash
+        делает односторонний хеш (из хеша пароль не восстановить).
+        Email приводим к нижнему регистру, чтобы Reader@ и reader@ не двоились.
+        После INSERT читаем id и кладём user_id в сессию — человек сразу «внутри».
+        session.clear() перед этим сбрасывает чужой/старый csrf, затем новый токен.
+        """
         if g.user:
             return redirect(url_for("cabinet"))
         if request.method == "POST":
@@ -738,6 +861,14 @@ def create_app() -> Flask:
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
+        """Вход: сравнить пароль с хешем, записать user_id в сессию.
+
+        check_password_hash сам учитывает соль внутри строки хеша.
+        Одинаковое сообщение «неверный email или пароль» — чтобы не подсказывать,
+        существует ли аккаунт.
+        next — куда вернуть после входа (из login_required). Проверка startswith('/')
+        режет открытый редирект на чужой сайт (evil.com).
+        """
         if g.user:
             return redirect(url_for("cabinet"))
         if request.method == "POST":
@@ -763,6 +894,7 @@ def create_app() -> Flask:
 
     @app.route("/logout")
     def logout():
+        """Выйти: стереть сессию (user_id и csrf). Cookie станет «пустой»."""
         session.clear()
         flash("Сессия завершена.", "info")
         return redirect(url_for("index"))
@@ -770,6 +902,12 @@ def create_app() -> Flask:
     @app.route("/cabinet")
     @login_required
     def cabinet():
+        """Личный кабинет: на руках, очередь, избранное, история.
+
+        Все выдачи одним запросом, потом Python делит список:
+        returned_at пустой — книга ещё у читателя; иначе — архив.
+        ORDER BY returned_at IS NOT NULL — в SQLite это 0/1, активные сверху.
+        """
         loans = g.db.execute(
             """
             SELECT l.id, l.due_at, l.borrowed_at, l.returned_at, l.renewed,
@@ -816,6 +954,13 @@ def create_app() -> Flask:
     @app.route("/profile", methods=["GET", "POST"])
     @login_required
     def profile():
+        """Две формы на одной странице: профиль и смена пароля.
+
+        Скрытое поле action говорит, какую ветку выполнить.
+        Email здесь не меняем — это логин. Пароль меняем только если
+        текущий введён верно, иначе любой мог бы задать новый с чужой сессии
+        (плюс CSRF уже проверен).
+        """
         if request.method == "POST":
             require_csrf()
             action = request.form.get("action")
@@ -855,10 +1000,17 @@ def create_app() -> Flask:
 
     @app.route("/about")
     def about():
+        """Статическая страница правил и часов. Данных из базы не нужно."""
         return render_template("about.html")
 
     @app.route("/help", methods=["GET", "POST"])
     def help_page():
+        """Справка + форма обращения. Имя функции не help: это имя встроенной help().
+
+        Гость заполняет поля сам; у вошедшего подставляем имя и email как значение
+        по умолчанию (их всё равно можно поменять в HTML).
+        Строка пишется в tickets — «журнал», отдельной админки нет.
+        """
         if request.method == "POST":
             require_csrf()
             name = (request.form.get("name") or (g.user["name"] if g.user else "")).strip()
@@ -882,6 +1034,15 @@ def create_app() -> Flask:
     @app.post("/book/<int:book_id>/borrow")
     @login_required
     def borrow(book_id: int):
+        """Оформить выдачу. Только POST: из адресной строки книгу не «взять».
+
+        Проверки по порядку (важно не нарушать правила фонда):
+        книга существует; этой книги ещё нет на руках у вас;
+        не превышен лимит MAX_ACTIVE_LOANS; есть свободный экземпляр.
+        due_at = сегодня + 21 день в формате YYYY-MM-DD.
+        Если читатель стоял в очереди — помечаем hold выполненным (fulfilled_at),
+        чтобы заявка исчезла из кабинета.
+        """
         require_csrf()
         book = fetch_book(g.db, book_id)
         if book is None:
@@ -929,6 +1090,12 @@ def create_app() -> Flask:
     @app.post("/loan/<int:loan_id>/return")
     @login_required
     def return_book(loan_id: int):
+        """Вернуть книгу: не удаляем строку, а ставим returned_at.
+
+        История выдач строится именно на этом. WHERE user_id = свой —
+        нельзя вернуть чужую выдачу, подставив id в форму.
+        После commit вызываем notify_next_in_queue (очередь смотрит кабинет).
+        """
         require_csrf()
         loan = g.db.execute(
             """
@@ -952,6 +1119,12 @@ def create_app() -> Flask:
     @app.post("/loan/<int:loan_id>/renew")
     @login_required
     def renew(loan_id: int):
+        """Одно продление: due_at сдвигается на RENEW_DAYS, флаг renewed = 1.
+
+        Повторно продлить нельзя. Если на книгу есть активные holds —
+        продление запрещено (очередь важнее комфорта текущего читателя).
+        Новый срок считаем от текущего due_at, не от «сегодня».
+        """
         require_csrf()
         loan = g.db.execute(
             """
@@ -988,6 +1161,12 @@ def create_app() -> Flask:
     @app.post("/book/<int:book_id>/hold")
     @login_required
     def place_hold(book_id: int):
+        """Встать в очередь, только если свободных экземпляров нет.
+
+        Дубль заявки не создаём. Когда книга снова свободна, читатель
+        сам нажимает «выдачу» — автоматической рассылки писем в этом учебном
+        проекте нет.
+        """
         require_csrf()
         book = fetch_book(g.db, book_id)
         if book is None:
@@ -1016,6 +1195,7 @@ def create_app() -> Flask:
     @app.post("/hold/<int:hold_id>/cancel")
     @login_required
     def cancel_hold(hold_id: int):
+        """Снять свою незакрытую заявку из очереди. Чужие id форма не удалит."""
         require_csrf()
         g.db.execute(
             """
@@ -1031,6 +1211,11 @@ def create_app() -> Flask:
     @app.post("/book/<int:book_id>/favorite")
     @login_required
     def toggle_favorite(book_id: int):
+        """Переключатель избранного: строка есть — удалить, нет — вставить.
+
+        referrer — страница, с которой нажали кнопку (каталог или карточка).
+        Если браузер его не прислал, возвращаемся на карточку книги.
+        """
         require_csrf()
         exists = g.db.execute(
             "SELECT 1 FROM favorites WHERE user_id = ? AND book_id = ?",
@@ -1054,6 +1239,13 @@ def create_app() -> Flask:
     @app.post("/book/<int:book_id>/review")
     @login_required
     def add_review(book_id: int):
+        """Оценка 1–5 и текст. Один отзыв на пару (читатель, книга).
+
+        Писать можно только если была хотя бы одна выдача (даже возвращённая):
+        так отзыв привязан к реальному опыту, а не к случайному посетителю.
+        ON CONFLICT DO UPDATE — повторная отправка обновляет старый отзыв,
+        потому что PRIMARY KEY (user_id, book_id).
+        """
         require_csrf()
         rating = int(request.form.get("rating") or 0)
         body = (request.form.get("body") or "").strip()
@@ -1082,10 +1274,12 @@ def create_app() -> Flask:
 
     @app.errorhandler(404)
     def not_found(_e):
+        """Нет маршрута или abort(404): своя страница, не стандартный текст Flask."""
         return render_template("error.html", code=404, message="Страница не найдена."), 404
 
     @app.errorhandler(400)
     def bad_request(_e):
+        """Сюда же попадает провал CSRF (abort(400))."""
         return render_template(
             "error.html",
             code=400,
@@ -1097,6 +1291,12 @@ def create_app() -> Flask:
 
 
 def get_db() -> sqlite3.Connection:
+    """Открыть файл SQLite и настроить удобный режим строк.
+
+    row_factory = Row: результат как dict — row['title'], а не row[3].
+    PRAGMA foreign_keys: SQLite по умолчанию не проверяет REFERENCES;
+    без этого можно вставить выдачу на несуществующую книгу.
+    """
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
@@ -1104,6 +1304,11 @@ def get_db() -> sqlite3.Connection:
 
 
 def fetch_book(db: sqlite3.Connection, book_id: int) -> sqlite3.Row | None:
+    """Одна книга плюс имя раздела, сколько на руках, средний рейтинг.
+
+    b.* — все колонки books. Подзапросы (taken, rating) считаются для этой
+    строки. fetchone() вернёт None, если id нет — вызывающий сам решает 404.
+    """
     return db.execute(
         """
         SELECT b.*, c.name AS category, c.slug AS category_slug,
@@ -1120,6 +1325,10 @@ def fetch_book(db: sqlite3.Connection, book_id: int) -> sqlite3.Row | None:
 
 
 def due_alerts(db: sqlite3.Connection, user_id: int) -> list[dict]:
+    """Список баннеров над шапкой: просрочка или срок ≤ 3 дней.
+
+    Считается на каждый запрос вошедшего (см. open_db). kind задаёт цвет в CSS.
+    """
     rows = db.execute(
         """
         SELECT l.due_at, b.title
@@ -1143,25 +1352,54 @@ def due_alerts(db: sqlite3.Connection, user_id: int) -> list[dict]:
 
 
 def notify_next_in_queue(db: sqlite3.Connection, book_id: int) -> None:
-    # Queue is visible in cabinet; fulfillment happens on next borrow.
+    """Заглушка «уведомить следующего».
+
+    В полной системе здесь было бы письмо. Сейчас очередь видна в кабинете,
+    а выдача — ручная. commit оставлен, чтобы точка расширения была явной.
+    """
     db.commit()
 
 
 def next_card_number(db: sqlite3.Connection) -> str:
+    """Номер билета вида LB-000007: следующий id пользователя с нулями слева.
+
+    MAX(id)+1 совпадает с будущим AUTOINCREMENT, пока нет дыр в id.
+    Для учёбы этого достаточно.
+    """
     n = db.execute("SELECT IFNULL(MAX(id), 0) + 1 FROM users").fetchone()[0]
     return f"LB-{n:06d}"
 
 
 def table_columns(db: sqlite3.Connection, table: str) -> set[str]:
+    """Имена колонок таблицы. PRAGMA table_info — встроенный «паспорт» SQLite."""
     return {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
 
 
 def ensure_column(db: sqlite3.Connection, table: str, name: str, ddl: str) -> None:
+    """Добавить колонку, если база уже существовала без неё (мягкая миграция).
+
+    CREATE TABLE IF NOT EXISTS не меняет старую схему. Без ALTER старый
+    instance/library.db сломал бы SELECT phone, isbn и т.д.
+    """
     if name not in table_columns(db, table):
         db.execute(f"ALTER TABLE {table} ADD COLUMN {ddl}")
 
 
 def init_db() -> None:
+    """Создать таблицы при первом запуске и долить демо-данные.
+
+    Порядок:
+    1) CREATE IF NOT EXISTS — безопасен при повторном старте.
+    2) ensure_column — догнать старые файлы базы.
+    3) Категории и книги — только если таблица пустая (не затираем правки).
+       Если книги уже есть, но isbn пустой — дописываем метаданные по названию.
+    4) Демо-читатель Anna, если users пуст.
+    5) Билеты тем, у кого card_number ещё не заполнен.
+    6) Один отзыв и закрытая выдача «Мастера», если отзывов ноль —
+       чтобы главная не выглядела пустой.
+    commit сохраняет всё на диск, close закрывает это служебное соединение
+    (у запросов сайта будет своё через open_db).
+    """
     (BASE_DIR / "instance").mkdir(exist_ok=True)
     db = get_db()
     db.executescript(
@@ -1318,7 +1556,9 @@ def init_db() -> None:
     db.close()
 
 
+# Создаём приложение при импорте модуля (удобно для flask --app и тестов).
 app = create_app()
 
 if __name__ == "__main__":
+    # python app.py: встроенный сервер только для разработки, порт 5050.
     app.run(debug=True, port=5050)
